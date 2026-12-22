@@ -409,15 +409,16 @@ export function createApplicationLifecycle({
     }
   }
 
-  async function deliverApplicationMenuCommand(command: AppMenuCommand) {
+  async function deliverApplicationMenuCommand(command: AppMenuCommand): Promise<boolean> {
     await ensureWindow();
     const window = state.mainWindow;
-    if (!window || window.isDestroyed()) return;
-    if (!(await waitForMenuRenderer(window))) return;
+    if (!window || window.isDestroyed()) return false;
+    if (!(await waitForMenuRenderer(window))) return false;
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
     sendToRenderer(IPC.event.menuCommand, { command });
+    return true;
   }
 
   function dispatchApplicationMenuCommand(command: AppMenuCommand) {

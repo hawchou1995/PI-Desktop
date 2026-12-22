@@ -4490,3 +4490,16 @@ bottom-left `+` drop-up menu, Expert image avatars + Hover Card, and redesigned
   `scripts/e2e-session-experts-composer-ux.mjs` (`test:e2e:session-experts:composer-ux`, 31 checks),
   `scripts/e2e-session-experts-mcp.mjs` (`test:e2e:session-experts:mcp`, 18 checks covering real stdio bare/relative commands, real loopback Streamable HTTP, remote HTTPS `netGrant` egress denial and cross-origin `302` redirect rejection, Host Core `ask`/`auto`/`plan` permissions, PTC QuickJS projection, subagent role isolation, and child PID cleanup).
 - **Status**: Automated & Passed (all 9 scripts present and passing).
+
+## E2E-PLUGIN-ui-newTask-native-command
+
+A `desktop.control` plugin reaches the native New Task command without arbitrary
+IPC. `pi.desktop.listOperations()` lists `ui/newTask` (write, plugin-only);
+invoking it with `args: []` restores and focuses the main window, delivers the
+native `newTask` menu event, and returns `{ ok: true }`. Repeated clicks deliver
+again; arguments, non-plugin callers, a missing permission, and the external
+MCP catalog are refused or absent. The renderer's existing `newTask` handler
+owns blank-task reuse, project drafts, and composer focus, with no
+`session/create` or message send.
+Coverage: `apps/desktop/test/ui-new-task-control.test.mjs`,
+`apps/desktop/test/ui-new-task-plugin.test.mjs`.

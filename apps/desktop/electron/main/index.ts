@@ -88,6 +88,7 @@ import { createPluginServices } from "./services/plugin-services";
 import type { ComposerSuggestionAnswer } from "./services/composer-suggestion";
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { createSessionCollaborationService } from "./services/session-collaboration";
+import { createUiControlInvoker } from "./ui-control";
 import { createApplicationLifecycle } from "./bootstrap/app-lifecycle";
 import { registerApplicationStartup } from "./bootstrap/startup";
 import { prewarmBuiltinViews } from "./builtin-view-warmup";
@@ -566,6 +567,7 @@ const {
   createTray,
   markMenuRendererReady,
   ensureWindow,
+  deliverApplicationMenuCommand,
   dispatchApplicationMenuCommand,
   executeNativeMenuAction,
   dispatchNativeMenuAction,
@@ -1241,6 +1243,7 @@ registerApplicationStartup({
   bootHostStatus,
   flushPendingApplicationMenuCommands,
   invokeSessionCollaboration: sessionCollaboration.invoke,
+  invokeUiNewTask: createUiControlInvoker(() => deliverApplicationMenuCommand("newTask")),
   onSessionQueueChange: () => {
     void sessionCollaboration.drain().catch((error: unknown) => {
       logger.app("runtime", "warn", "session callback drain failed", { data: String(error) });
