@@ -5,7 +5,11 @@ import { IPC, IPC_WHITELIST } from "@pi-desktop/shared/protocol";
 import { decodeStartupAnimationArgument } from "@pi-desktop/shared/startup-animation";
 import { attachRendererHealthPort, RENDERER_HEALTH_PORT } from "../shared/renderer-health";
 import { onBrowserElement } from "./browser-element";
-
+import {
+  createPluginUserGestureState,
+  PLUGIN_USER_GESTURE_EVENTS,
+  withTrustedRendererGesture,
+} from "../shared/plugin-user-gesture";
 const LOCALE_ARGUMENT_PREFIX = "--pi-desktop-locale=";
 
 function readOsLocale(): string | undefined {
@@ -19,11 +23,36 @@ function assertChannel(channel: string) {
     throw new Error(`IPC channel not allowed: ${channel}`);
   }
 }
-
+// Plugin renderer modules share this page and can call `window.piDesktop`
+// directly. The gesture flag for the renderer-call channel therefore comes
+// from this preload's trusted input tracker, never from page-supplied args.
+let gestureResetTimer: ReturnType<typeof setTimeout> | null = null;
+const userGesture = createPluginUserGestureState((reset) => {
+  if (gestureResetTimer !== null) clearTimeout(gestureResetTimer);
+  gestureResetTimer = setTimeout(() => {
+    gestureResetTimer = null;
+    reset();
+  }, 0);
+});
+if (typeof window !== "undefined") {
+  for (const type of PLUGIN_USER_GESTURE_EVENTS) {
+    window.addEventListener(
+      type,
+      (event) => userGesture.observe(event),
+      { capture: true, passive: true },
+    );
+  }
+}
 const api = {
   onBrowserElement,
   invoke: async <T = unknown>(channel: string, ...args: unknown[]): Promise<T> => {
     assertChannel(channel);
+    if (channel === IPC.invoke.pluginRendererCall) {
+      return ipcRenderer.invoke(
+        channel,
+        ...withTrustedRendererGesture(args, userGesture.active()),
+      ) as Promise<T>;
+    }
     return ipcRenderer.invoke(channel, ...args) as Promise<T>;
   },
   on: (channel: string, listener: (...args: unknown[]) => void) => {

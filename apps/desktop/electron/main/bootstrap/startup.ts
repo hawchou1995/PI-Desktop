@@ -315,6 +315,11 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           source,
           userGesture,
           revealMainWindow: deps.revealMainWindow,
+          onRevealDiagnostic: (outcome, error) => {
+            logger.app("plugin", "warn", "session/open window reveal not activated", {
+              data: `${operation.id}:${outcome}${error instanceof Error ? `:${error.name}` : ""}`,
+            });
+          },
           send: (rendererEvent) => sendToRenderer(IPC.event.sessionsChanged, rendererEvent),
         });
       },

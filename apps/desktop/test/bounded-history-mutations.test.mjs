@@ -154,12 +154,14 @@ test("the real store/API/preload/IPC path uploads bounded ids with more than 64 
   let bridge;
   const shared = { ErrorCodes, IPC, IPC_WHITELIST };
   const rendererHealth = load("../electron/shared/renderer-health.ts", {});
+  const gesture = load("../electron/shared/plugin-user-gesture.ts", {});
   load("../electron/preload/index.ts", {
     "./browser-element": load("../electron/preload/browser-element.ts", {
       "@pi-desktop/shared/protocol": shared,
       electron: { ipcRenderer: { on: channel => assert.equal(channel, IPC.event.composerBrowserElement) } },
     }),
     "../shared/renderer-health": rendererHealth,
+    "../shared/plugin-user-gesture": gesture,
     electron: { contextBridge: { exposeInMainWorld: (_name, value) => { bridge = value; } }, webUtils: {}, ipcRenderer: { on(channel) { assert.equal(channel, rendererHealth.RENDERER_HEALTH_PORT); }, invoke: async (channel, input) => {
       wire.push(JSON.stringify({ channel, input }));
       const key = Object.keys(IPC.invoke).find((key) => IPC.invoke[key] === channel);

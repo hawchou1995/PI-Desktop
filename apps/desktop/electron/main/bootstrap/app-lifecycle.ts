@@ -34,6 +34,7 @@ import { syncPluginDisplayLocale } from "../plugin-display-locale";
 import { createPowerSaveBlockerController } from "../keep-awake";
 import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
 import { resolvePluginAppearance } from "../plugin-appearance";
+import { revealMainWindowForUserActionWithTimeout } from "../session-open-activation";
 
 export type ApplicationLifecycleState = {
   windowCreationPromise: Promise<void> | null;
@@ -373,15 +374,11 @@ export function createApplicationLifecycle({
    * enters the target session through the same ready renderer.
    */
   async function revealMainWindowForUserAction(): Promise<boolean> {
-    await ensureWindow();
-    const window = state.mainWindow;
-    if (!window || window.isDestroyed()) return false;
-    if (!(await waitForMenuRenderer(window))) return false;
-    if (window !== state.mainWindow || window.isDestroyed()) return false;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
-    return true;
+    return revealMainWindowForUserActionWithTimeout({
+      ensureWindow,
+      getMainWindow: () => state.mainWindow,
+      waitForRenderer: (window) => waitForMenuRenderer(window),
+    });
   }
 
   function createWindowForLifecycle(): Promise<void> {

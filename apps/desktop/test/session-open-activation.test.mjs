@@ -536,11 +536,12 @@ test("main wiring reveals the window before the one session-open event is sent",
     lifecycle.indexOf("function createWindowForLifecycle"),
   );
   assert.ok(reveal.length > 0, "the lifecycle exposes revealMainWindowForUserAction");
-  assert.match(reveal, /await ensureWindow\(\)/);
-  assert.match(reveal, /await waitForMenuRenderer\(window\)/);
-  assert.match(reveal, /if \(window\.isMinimized\(\)\) window\.restore\(\)/);
-  assert.match(reveal, /window\.show\(\)/);
-  assert.match(reveal, /window\.focus\(\)/);
+  assert.match(reveal, /revealMainWindowForUserActionWithTimeout\(\{/);
+  assert.match(reveal, /ensureWindow,/);
+  assert.match(reveal, /getMainWindow: \(\) => state\.mainWindow/);
+  assert.match(reveal, /waitForRenderer: \(window\) => waitForMenuRenderer\(window\)/);
+  assert.match(lifecycle, /import \{ revealMainWindowForUserActionWithTimeout \} from "\.\.\/session-open-activation"/);
+  assert.match(startup, /onRevealDiagnostic:/);
 
   const index = readFileSync(new URL("../electron/main/index.ts", import.meta.url), "utf8");
   assert.match(index, /revealMainWindowForUserAction,/);
@@ -548,6 +549,239 @@ test("main wiring reveals the window before the one session-open event is sent",
     index,
     /ensureWindow,\s*\n\s*revealMainWindow: revealMainWindowForUserAction,\s*\n\s*bootHostStatus,/,
   );
+});
+
+test("the main-window preload derives the renderer-call gesture from trusted input, not page arguments", async () => {
+  const { withTrustedRendererGesture } = await import(
+    "../electron/shared/plugin-user-gesture.ts"
+  );
+  // A plugin page can call window.piDesktop.invoke directly. Any boolean it
+  // supplies must be discarded; only the preload's trusted-input tracker may
+  // decide the fourth argument to the renderer-call channel.
+  assert.deepEqual(
+    withTrustedRendererGesture(["demo.slot", "open", { sessionId: "s1" }, true], false),
+    ["demo.slot", "open", { sessionId: "s1" }, false],
+  );
+  assert.deepEqual(
+    withTrustedRendererGesture(["demo.slot", "open", { sessionId: "s1" }], true),
+    ["demo.slot", "open", { sessionId: "s1" }, true],
+  );
+  assert.deepEqual(
+    withTrustedRendererGesture(["demo.slot", "open", { sessionId: "s1" }, false], true),
+    ["demo.slot", "open", { sessionId: "s1" }, true],
+  );
+
+  const preload = readFileSync(new URL("../electron/preload/index.ts", import.meta.url), "utf8");
+  assert.match(preload, /createPluginUserGestureState/);
+  assert.match(preload, /withTrustedRendererGesture\(args,\s*userGesture\.active\(\)\)/);
+  assert.match(preload, /channel === IPC\.invoke\.pluginRendererCall/);
+});
+
+function fakeRevealWindow(events) {
+  return {
+    destroyed: false,
+    minimized: true,
+    isDestroyed() {
+      return this.destroyed;
+    },
+    isMinimized() {
+      return this.minimized;
+    },
+    restore() {
+      events.push("restore");
+    },
+    show() {
+      events.push("show");
+    },
+    focus() {
+      events.push("focus");
+    },
+  };
+}
+
+test("reveal for a user action is bounded, and a late renderer never steals focus", async () => {
+  const { revealMainWindowForUserActionWithTimeout } = await import(
+    "../electron/main/session-open-activation.ts"
+  );
+  const events = [];
+  const window = fakeRevealWindow(events);
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
+  const started = Date.now();
+  const revealed = await revealMainWindowForUserActionWithTimeout({
+    ensureWindow: async () => true,
+    getMainWindow: () => window,
+    waitForRenderer: () => ready,
+    timeoutMs: 25,
+  });
+  assert.equal(revealed, false);
+  assert.ok(Date.now() - started < 1000, "the reveal returns at its deadline");
+  resolveReady(true);
+  await ready;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(events, [], "a renderer that reports ready after the deadline cannot focus");
+  assert.equal(window.isMinimized(), true, "the timed-out reveal does not restore");
+});
+
+test("reveal for a user action bounds window creation and respects a false or replaced window", async () => {
+  const { revealMainWindowForUserActionWithTimeout } = await import(
+    "../electron/main/session-open-activation.ts"
+  );
+  const events = [];
+  const window = fakeRevealWindow(events);
+  const never = new Promise(() => {});
+  const started = Date.now();
+  assert.equal(
+    await revealMainWindowForUserActionWithTimeout({
+      ensureWindow: () => never,
+      getMainWindow: () => window,
+      waitForRenderer: async () => true,
+      timeoutMs: 25,
+    }),
+    false,
+  );
+  assert.ok(Date.now() - started < 1000, "window creation wait is bounded");
+  assert.deepEqual(events, []);
+
+  assert.equal(
+    await revealMainWindowForUserActionWithTimeout({
+      ensureWindow: async () => true,
+      getMainWindow: () => window,
+      waitForRenderer: async () => false,
+      timeoutMs: 100,
+    }),
+    false,
+  );
+  assert.deepEqual(events, [], "an unready renderer never focuses");
+
+  assert.equal(
+    await revealMainWindowForUserActionWithTimeout({
+      ensureWindow: async () => true,
+      getMainWindow: () => window,
+      waitForRenderer: async () => {
+        events.push("waited");
+        return true;
+      },
+      timeoutMs: 100,
+    }),
+    true,
+  );
+  assert.deepEqual(events, ["waited", "restore", "show", "focus"]);
+
+  events.length = 0;
+  let current = window;
+  assert.equal(
+    await revealMainWindowForUserActionWithTimeout({
+      ensureWindow: async () => true,
+      getMainWindow: () => current,
+      waitForRenderer: async () => {
+        current = fakeRevealWindow(events);
+        return true;
+      },
+      timeoutMs: 100,
+    }),
+    false,
+  );
+  assert.deepEqual(events, [], "a window replaced during the wait is not focused");
+
+  events.length = 0;
+  window.destroyed = true;
+  assert.equal(
+    await revealMainWindowForUserActionWithTimeout({
+      ensureWindow: async () => true,
+      getMainWindow: () => window,
+      waitForRenderer: async () => true,
+      timeoutMs: 100,
+    }),
+    false,
+  );
+  assert.deepEqual(events, []);
+});
+
+test("delivery reports a false or failed reveal once, logs it, and still sends one navigation event", async () => {
+  const { deliverControlRendererEvent } = await import(
+    "../electron/main/session-open-activation.ts"
+  );
+  const event = { reason: "plugin.session.open", selectSessionId: "s1" };
+
+  const falseDiagnostics = [];
+  let falseSends = 0;
+  const notActivated = await deliverControlRendererEvent({
+    event,
+    operationId: "session/open",
+    source: "plugin",
+    userGesture: true,
+    revealMainWindow: async () => false,
+    send: () => {
+      falseSends += 1;
+    },
+    onRevealDiagnostic: (outcome, error) => falseDiagnostics.push([outcome, error]),
+  });
+  assert.equal(notActivated.activated, false, "a false reveal is not reported as activated");
+  assert.equal(falseSends, 1);
+  assert.deepEqual(falseDiagnostics, [["not-activated", undefined]]);
+
+  const errorDiagnostics = [];
+  let errorSends = 0;
+  const failed = await deliverControlRendererEvent({
+    event,
+    operationId: "session/open",
+    source: "plugin",
+    userGesture: true,
+    revealMainWindow: async () => {
+      throw new TypeError("window unavailable");
+    },
+    send: () => {
+      errorSends += 1;
+    },
+    onRevealDiagnostic: (outcome, error) => errorDiagnostics.push([outcome, error?.name]),
+  });
+  assert.equal(failed.activated, false);
+  assert.equal(errorSends, 1);
+  assert.deepEqual(errorDiagnostics, [["failed", "TypeError"]]);
+});
+
+test("a timed-out reveal still delivers the navigation event once and never focuses late", async () => {
+  const { deliverControlRendererEvent, revealMainWindowForUserActionWithTimeout } = await import(
+    "../electron/main/session-open-activation.ts"
+  );
+  const events = [];
+  const window = fakeRevealWindow(events);
+  let resolveReady;
+  const ready = new Promise((resolve) => {
+    resolveReady = resolve;
+  });
+  const diagnostics = [];
+  let sends = 0;
+  const started = Date.now();
+  const delivered = await deliverControlRendererEvent({
+    event: { reason: "plugin.session.open", selectSessionId: "s-timeout" },
+    operationId: "session/open",
+    source: "plugin",
+    userGesture: true,
+    revealMainWindow: () =>
+      revealMainWindowForUserActionWithTimeout({
+        ensureWindow: async () => true,
+        getMainWindow: () => window,
+        waitForRenderer: () => ready,
+        timeoutMs: 20,
+      }),
+    send: () => {
+      sends += 1;
+    },
+    onRevealDiagnostic: (outcome) => diagnostics.push(outcome),
+  });
+  assert.equal(delivered.activated, false);
+  assert.equal(sends, 1, "timeout still delivers the navigation event exactly once");
+  assert.deepEqual(diagnostics, ["not-activated"]);
+  assert.ok(Date.now() - started < 1000, "the plugin call is released at the timeout");
+  resolveReady(true);
+  await ready;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(sends, 1, "the late renderer does not deliver a second event");
+  assert.deepEqual(events, [], "the late renderer does not steal focus");
 });
 
 test("the host advertises the session-open window activation capability", async (t) => {

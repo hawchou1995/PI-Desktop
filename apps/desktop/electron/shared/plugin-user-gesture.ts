@@ -68,3 +68,16 @@ export function createPluginUserGestureState(
     },
   };
 }
+
+/**
+ * Rewrites the renderer-call IPC arguments so the gesture flag comes only from
+ * the trusted preload tracker. A page that calls `window.piDesktop.invoke`
+ * directly cannot supply or override the fourth argument.
+ */
+export function withTrustedRendererGesture(
+  args: readonly unknown[],
+  userGesture: boolean,
+): unknown[] {
+  const [pluginId, method, callArgs] = args;
+  return [pluginId, method, callArgs, userGesture === true];
+}

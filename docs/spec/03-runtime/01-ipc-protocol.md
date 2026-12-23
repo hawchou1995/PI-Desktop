@@ -1221,8 +1221,11 @@ Minimal interface:
   through the reviewed desktop-control path; it does not create or mutate the
   session. When trusted plugin UI input starts an open synchronously in the
   plugin callback and the open succeeds, the host restores, shows, and focuses
-  the main window before delivering one selection event. Deferred plugin calls,
-  MCP callers, and other non-gesture calls remain focus-neutral.
+  the main window before delivering one selection event. That reveal is
+  bounded: if the window or renderer is not ready in time, the open still
+  delivers its one selection event without activating the window, and a later
+  ready signal cannot focus it. Deferred plugin calls, MCP callers, and other
+  non-gesture calls remain focus-neutral.
 - `session/fork({ sessionId, title?, throughMessageId? }) -> { session: SessionDetail }`
 - `session/get({ id, messageBefore?, messageAround?, messageLimit?, contentLimit? })` — without
   read-window options returns the complete UI projection; with them returns a

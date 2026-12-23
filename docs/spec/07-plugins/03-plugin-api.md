@@ -1625,10 +1625,12 @@ yielding to asynchronous work. You can await the navigation itself; an open
 started later from a timer, I/O callback, or promise continuation instead
 navigates in the background, even if the original handler is still pending.
 When the target resolves successfully, the host restores, shows, and focuses
-the main window (waiting for the renderer as needed) before delivering one
-selection event. MCP, agent tools, and unrelated operations remain
-focus-neutral. Invalid IDs, permission refusals, and failed opens do not
-select a session or activate the window. A plugin can feature-detect this
+the main window (waiting for the renderer as needed, with a bounded timeout)
+before delivering one selection event. If that wait times out, the open still
+delivers its single selection event without activating the window, and a
+later ready signal cannot focus it. MCP, agent tools, and unrelated operations
+remain focus-neutral. Invalid IDs, permission refusals, and failed opens do
+not select a session or activate the window. A plugin can feature-detect this
 with `(await pi.app.getCapabilities?.())?.sessionOpenActivatesWindow === true`;
 the resolved `pi.desktop.invoke` promise is the UI receipt.
 
